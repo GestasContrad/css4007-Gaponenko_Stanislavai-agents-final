@@ -1,57 +1,81 @@
 import json
 import sys
-from typing import Optional
+from typing import Any, Dict, List
 
-from src.llm_client import LLMClient
-from src.tools import extract_key_metrics, get_paper_details, search_papers
+from src.agent import ResearchPaperAgent
+
+DEMO_REQUESTS: List[str] = [
+    "Find research papers about RAG published from 2024 onwards.",
+    "What datasets and quantitative metrics are reported in paper P002, and who are the authors?",
+    "Show me the abstract and benchmark metrics for paper P999.",
+    "Explain the difference between zero-shot prompting and few-shot prompting in two sentences.",
+]
 
 
-def run_core_demo(query: str = "RAG", year_from: int = 2024, paper_id: str = "P004") -> None:
-    """Demonstrates core Week 12 functionality: repository tools + validated structured LLM output."""
-    print(f"=== 1. Searching papers (query='{query}', year_from={year_from}) ===")
-    search_output = search_papers(query=query, year_from=year_from)
-    print(json.dumps(search_output, indent=2))
-
-    print(f"\n=== 2. Retrieving details & metrics for '{paper_id}' ===")
-    details = get_paper_details(paper_id)
-    metrics = extract_key_metrics(paper_id)
-
-    if "error" in details:
-        print(f"[Repository Error] {details['error']}")
+def print_agent_result(query: str, result: Dict[str, Any]) -> None:
+    print(f"\nUser Query: {query}")
+    print("-" * 72)
+    if not result["success"]:
+        print(f"[Agent Error] {result['error']}")
+        print("=" * 72)
         return
 
-    print(f"Title: {details['title']} ({details['year']}, {details['venue']})")
-    print(f"Metrics: {metrics.get('metrics', {})}")
+    tool_calls = result.get("tool_calls", [])
+    if tool_calls:
+        print(f"Tools Selected & Executed ({len(tool_calls)}):")
+        for tc in tool_calls:
+            args_str = json.dumps(tc["arguments"], ensure_ascii=False)
+            print(
+                f"  -> {tc['tool_name']}({args_str}) | ok={tc['ok']} | {tc['duration_ms']} ms"
+            )
+    else:
+        print("Tools Selected & Executed: None (direct LLM answer)")
 
-    print("\n=== 3. Generating Pydantic-validated structured LLM analysis ===")
+    print("\nFinal Answer:")
+    print(result["answer"])
+    print("=" * 72)
+
+
+def run_interactive(agent: ResearchPaperAgent) -> None:
+    print("=== Research Paper Agent (Interactive Defense Mode) ===")
+    print("Type a question and press Enter. Type 'exit' or 'quit' to stop.\n")
+    while True:
+        try:
+            query = input("You > ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nExiting.")
+            break
+
+        if not query:
+            continue
+        if query.lower() in ("exit", "quit"):
+            print("Goodbye.")
+            break
+
+        result = agent.run(query)
+        print_agent_result(query, result)
+
+
+def main() -> None:
     try:
-        client = LLMClient()
+        agent = ResearchPaperAgent()
     except ValueError as err:
         print(f"[Configuration Error] {err}")
         sys.exit(1)
 
-    analysis = client.generate_structured_analysis(details, metrics)
-    if analysis["success"]:
-        print("Validated Structured Output:")
-        print(json.dumps(analysis["data"], indent=2))
+    if len(sys.argv) > 1 and sys.argv[1] in ("--interactive", "-i"):
+        run_interactive(agent)
+    elif len(sys.argv) > 1:
+        custom_query = " ".join(sys.argv[1:]).strip()
+        result = agent.run(custom_query)
+        print_agent_result(custom_query, result)
     else:
-        print(f"[LLM Error] {analysis['error']}")
-
-
-def run_single_prompt(prompt: Optional[str] = None) -> None:
-    """Fallback single prompt execution from Week 11."""
-    client = LLMClient()
-    result = client.generate_response(prompt or "Explain RAG in 2 sentences.")
-    if result["success"]:
-        print(result["content"])
-    else:
-        print(f"[Error] {result['error']}")
+        print("=== Research Paper Agent -- C-Level Evaluation Demo ===")
+        for query in DEMO_REQUESTS:
+            result = agent.run(query)
+            print_agent_result(query, result)
+        print(f"\nTool execution logs saved to: {agent.logger.log_path}")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "--ask":
-        custom_prompt = " ".join(sys.argv[2:]).strip()
-        run_single_prompt(custom_prompt)
-    else:
-        target_id = sys.argv[1] if len(sys.argv) > 1 else "P004"
-        run_core_demo(paper_id=target_id)
+    main()

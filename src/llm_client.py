@@ -212,3 +212,105 @@ class LLMClient:
                 "data": None,
                 "error": f"Unexpected error during structured analysis: {exc}",
             }
+
+    def complete_with_tools(
+            self,
+            messages: List[Dict[str, Any]],
+            tools: Optional[List[Dict[str, Any]]] = None,
+            tool_choice: str = "auto",
+            temperature: float = 0.0,
+    ) -> Dict[str, Any]:
+        """Calls OpenAI Chat Completions with optional tool definitions for LLM tool selection."""
+        if not isinstance(messages, list) or not messages:
+            return {
+                "success": False,
+                "model": self.model,
+                "content": None,
+                "tool_calls": [],
+                "error": "Messages payload must be a non-empty list.",
+            }
+
+        request_kwargs: Dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+        }
+        if tools:
+            request_kwargs["tools"] = tools
+            request_kwargs["tool_choice"] = tool_choice
+
+        try:
+            response = self.client.chat.completions.create(**request_kwargs)
+            if not response.choices:
+                return {
+                    "success": False,
+                    "model": self.model,
+                    "content": None,
+                    "tool_calls": [],
+                    "error": "Empty choices received from OpenAI API.",
+                }
+
+            message = response.choices[0].message
+            raw_tool_calls = getattr(message, "tool_calls", None) or []
+            normalized_calls: List[Dict[str, Any]] = []
+
+            for tc in raw_tool_calls:
+                normalized_calls.append(
+                    {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {
+                            "name": tc.function.name,
+                            "arguments": tc.function.arguments,
+                        },
+                    }
+                )
+
+            return {
+                "success": True,
+                "model": response.model,
+                "content": message.content.strip() if message.content else None,
+                "tool_calls": normalized_calls,
+                "error": None,
+            }
+
+        except AuthenticationError:
+            return {
+                "success": False,
+                "model": self.model,
+                "content": None,
+                "tool_calls": [],
+                "error": "Authentication failed: Invalid LLM_API_KEY.",
+            }
+        except RateLimitError:
+            return {
+                "success": False,
+                "model": self.model,
+                "content": None,
+                "tool_calls": [],
+                "error": "Rate limit exceeded or insufficient OpenAI quota.",
+            }
+        except APIConnectionError:
+            return {
+                "success": False,
+                "model": self.model,
+                "content": None,
+                "tool_calls": [],
+                "error": "Network error: Could not connect to OpenAI API.",
+            }
+        except APIError as api_err:
+            return {
+                "success": False,
+                "model": self.model,
+                "content": None,
+                "tool_calls": [],
+                "error": f"OpenAI API error: {api_err}",
+            }
+        except Exception as exc:
+            return {
+                "success": False,
+                "model": self.model,
+                "content": None,
+                "tool_calls": [],
+                "error": f"Unexpected error during tool-enabled LLM call: {exc}",
+            }

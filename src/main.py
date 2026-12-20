@@ -57,6 +57,16 @@ def run_interactive(agent: ResearchPaperAgent) -> None:
 
 
 def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] == "--logs":
+        from src.logger import ToolExecutionLogger
+
+        limit = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 10
+        entries = ToolExecutionLogger().read_recent(limit=limit)
+        print(f"=== Recent Tool Execution Logs (showing {len(entries)}) ===")
+        for entry in entries:
+            print(json.dumps(entry, ensure_ascii=False))
+        return
+
     try:
         agent = ResearchPaperAgent()
     except ValueError as err:

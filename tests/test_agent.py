@@ -238,3 +238,17 @@ def test_tool_execution_logger_writes_valid_jsonl(tmp_path):
 
     assert second["ok"] is False
     assert "not found" in second["error"].lower()
+
+
+def test_tool_execution_logger_reads_recent_entries(tmp_path):
+    log_file = tmp_path / "tool_calls.jsonl"
+    logger = ToolExecutionLogger(log_path=log_file)
+
+    execute_tool("get_paper_details", json.dumps({"paper_id": "P001"}), logger=logger)
+    execute_tool("get_paper_details", json.dumps({"paper_id": "P002"}), logger=logger)
+    execute_tool("get_paper_details", json.dumps({"paper_id": "P003"}), logger=logger)
+
+    recent = logger.read_recent(limit=2)
+    assert len(recent) == 2
+    assert recent[0]["arguments"]["paper_id"] == "P002"
+    assert recent[1]["arguments"]["paper_id"] == "P003"

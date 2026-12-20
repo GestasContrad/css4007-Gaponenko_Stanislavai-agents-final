@@ -1,7 +1,7 @@
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 DEFAULT_LOG_PATH = Path(__file__).resolve().parent.parent / "logs" / "tool_calls.jsonl"
 
@@ -56,3 +56,23 @@ class ToolExecutionLogger:
         if "paper_id" in result and "title" in result:
             return f"Retrieved details for {result['paper_id']}"
         return "Completed"
+
+    def read_recent(self, limit: int = 10) -> List[Dict[str, Any]]:
+        """Reads the most recent JSONL tool execution log entries."""
+        if not self.log_path.exists() or limit <= 0:
+            return []
+        try:
+            lines = self.log_path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return []
+
+        entries: List[Dict[str, Any]] = []
+        for line in lines[-limit:]:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entries.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+        return entries
